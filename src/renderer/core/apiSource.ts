@@ -19,7 +19,8 @@ export const setUserApi = async(apiId: string) => {
   }
 
   if (/^user_api/.test(apiId)) {
-    qualityList.value = {}
+    // bl 渠道直连 B 站不走自定义源，音质声明需始终保留（assertApiSupport 依赖 qualityList）
+    qualityList.value = { bl: musicSdk.bl.qualitys as LX.Quality[] }
     userApi.status = false
     userApi.message = 'initing'
 
@@ -37,7 +38,7 @@ export const setUserApi = async(apiId: string) => {
     })
   } else {
     // @ts-expect-error
-    qualityList.value = musicSdk.supportQuality[apiId] ?? {}
+    qualityList.value = { bl: musicSdk.bl.qualitys as LX.Quality[], ...(musicSdk.supportQuality[apiId] ?? {}) }
     apiSource.value = apiId
     void setUserApiAction(apiId)
     if (!window.lx.apiInitPromise[1]) window.lx.apiInitPromise[2](true)

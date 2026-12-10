@@ -5,6 +5,7 @@ import wy from './wy/index'
 import mg from './mg/index'
 import bd from './bd/index'
 import xm from './xm'
+import bl from './bl/index'
 import { supportQuality } from './api-source'
 import { versionChars } from './versionChars'
 
@@ -35,6 +36,10 @@ const sources = {
       name: '虾米音乐',
       id: 'xm',
     },
+    {
+      name: '哔哩哔哩',
+      id: 'bl',
+    },
     // {
     //   name: '百度音乐',
     //   id: 'bd',
@@ -47,6 +52,7 @@ const sources = {
   mg,
   bd,
   xm,
+  bl,
 }
 export default {
   ...sources,
