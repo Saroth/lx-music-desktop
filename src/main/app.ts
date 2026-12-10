@@ -230,7 +230,14 @@ export const listenerAppEvent = (startApp: () => void) => {
   // 注意：主窗口用 persist:win-main 分区（见 winMain/main.ts），必须挂同一 session
   const injectBiliReferer = () => {
     session.fromPartition('persist:win-main').webRequest.onBeforeSendHeaders(
-      { urls: ['*://*.bilivideo.com/*', '*://*.bilivideo.cn/*', '*://*.hdslb.com/*', '*://*.bilibili.com/*'] },
+      { urls: [
+        '*://*.bilivideo.com/*',
+        '*://*.bilivideo.cn/*',
+        '*://*.hdslb.com/*',
+        '*://*.bilibili.com/*',
+        // B站部分音视频流 302 跳转到第三方 CDN（如 yirujs.com），路径含 upgcxcode 特征
+        '*://*/*upgcxcode*',
+      ] },
       (details, callback) => {
         const headers = { ...details.requestHeaders }
         const referer = headers.Referer ?? headers.referer
