@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { existsSync, mkdirSync, renameSync } from 'fs'
-import { app, shell, screen, nativeTheme, dialog } from 'electron'
+import { app, shell, screen, nativeTheme, dialog, session } from 'electron'
 import { URL_SCHEME_RXP } from '@common/constants'
 import { getProxy, getTheme, initHotKey, initSetting, parseEnvParams } from './utils'
 import { navigationUrlWhiteList } from '@common/config'
@@ -225,9 +225,25 @@ export const listenerAppEvent = (startApp: () => void) => {
   const initScreenParams = () => {
     global.envParams.workAreaSize = screen.getPrimaryDisplay().workAreaSize
   }
+  // B站 CDN 防盗链：音频/图片直链要求 Referer: https://www.bilibili.com/，
+  // file:// 页面的 media 请求自带不了，主进程注入（bl 渠道播放依赖）。
+  // 注意：主窗口用 persist:win-main 分区（见 winMain/main.ts），必须挂同一 session
+  const injectBiliReferer = () => {
+    session.fromPartition('persist:win-main').webRequest.onBeforeSendHeaders(
+      { urls: ['*://*.bilivideo.com/*', '*://*.bilivideo.cn/*', '*://*.hdslb.com/*', '*://*.bilibili.com/*'] },
+      (details, callback) => {
+        const headers = { ...details.requestHeaders }
+        const referer = headers.Referer ?? headers.referer
+        // file:// 页面可能自带 file:/// Referer，非 bilibili 的一律替换
+        if (!referer || !referer.includes('bilibili')) headers.Referer = 'https://www.bilibili.com/'
+        callback({ requestHeaders: headers })
+      },
+    )
+  }
   app.on('ready', () => {
     screen.on('display-metrics-changed', initScreenParams)
     initScreenParams()
+    injectBiliReferer()
   })
 
   nativeTheme.addListener('updated', () => {
