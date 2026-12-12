@@ -203,6 +203,8 @@ export default {
     box-shadow: 0 0 2px rgba(0, 0, 0, 0.3);
     max-width: 100%;
     max-height: 100%;
+    align-self: center;
+    object-fit: contain; // 宽高比封面（如 B站 300x170）等比缩放，空白透明
     transition: @transition-normal;
     transition-property: border-color;
     // border-radius: 50%;
