@@ -2,7 +2,6 @@ import { checkPath, joinPath, extname, basename, readFile, getFileStats } from '
 import { formatPlayTime } from '@common/utils/common'
 import { decodeKrc } from '@common/utils/lyricUtils/kg'
 import { type IAudioMetadata } from 'music-metadata/node'
-import { appSetting } from '@renderer/store/setting'
 
 export const checkDownloadFileAvailable = async(musicInfo: LX.Download.ListItem, savePath: string): Promise<boolean> => {
   return musicInfo.isComplate && !/\.ape$/.test(musicInfo.metadata.fileName) &&
@@ -43,6 +42,8 @@ export const getDownloadFilePath = async(musicInfo: LX.Download.ListItem, savePa
 export const getLocalFilePath = async(musicInfo: LX.Music.MusicInfoLocal): Promise<string> => {
   const baseName = basename(musicInfo.meta.filePath)
   if (baseName) {
+    // 动态导入：本文件被 worker 引用，store/setting 顶层访问 window.lxData，静态导入会砸掉 worker
+    const { appSetting } = await import('@renderer/store/setting')
     const syncPath = appSetting['syncLocal.path']
     if (syncPath) {
       const path = joinPath(syncPath, baseName)
