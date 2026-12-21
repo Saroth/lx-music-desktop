@@ -203,6 +203,7 @@ export const connect = (urlInfo: LX.Sync.Client.UrlInfo, keyInfo: LX.Sync.Client
   client.remote = message2read.remote
   client.remoteQueueList = message2read.createQueueRemote('list')
   client.remoteQueueDislike = message2read.createQueueRemote('dislike')
+  client.remoteQueueFile = message2read.createQueueRemote('file')
 
   client.addEventListener('message', ({ data }) => {
     if (data == 'ping') return

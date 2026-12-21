@@ -8,6 +8,7 @@ import { toMD5 } from '@common/utils/nodejs'
 import { removeSelectModeListener, sendCloseSelectMode, sendSelectMode } from '@main/modules/winMain'
 import log from '@main/modules/sync/log'
 import { registerEvent, unregisterEvent } from './localEvent'
+import { startFileSync } from '../file'
 
 const logInfo = (eventName: string, success = false) => {
   log.info(`[${eventName}]${eventName.replace('list:sync:list_sync_', '').replaceAll('_', ' ')}${success ? ' success' : ''}`)
@@ -63,6 +64,7 @@ const handler: LX.Sync.ClientSyncHandlerListActions<LX.Sync.Client.Socket> = {
     logInfo('list:sync:finished')
     socket.moduleReadys.list = true
     registerEvent(socket)
+    startFileSync(socket)
     socket.onClose(() => {
       unregisterEvent()
     })

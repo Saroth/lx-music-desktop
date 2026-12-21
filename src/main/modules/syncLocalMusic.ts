@@ -28,6 +28,13 @@ const flush = () => {
   store.set(MANIFEST_KEY, manifest)
 }
 
+/** 供二期文件同步登记托管文件（下载/接收后），目录迁移时一并迁移 */
+export const registerSyncFile = (musicInfo: LX.Music.MusicInfo, fileName: string) => {
+  if (manifest[musicInfo.id] == fileName) return
+  manifest[musicInfo.id] = fileName
+  flush()
+}
+
 const getLocalMeta = (musicInfo: LX.Music.MusicInfo): LX.Music.MusicInfoMeta_local | null => {
   return musicInfo.source == 'local' ? musicInfo.meta : null
 }
