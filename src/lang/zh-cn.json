@@ -578,6 +578,7 @@
   "setting__sync_local_path_change_btn": "更改",
   "setting__sync_local_path_label": "当前同步目录：",
   "setting__sync_local_path_open_label": "点击打开当前目录",
+  "setting__sync_local_path_reset_btn": "还原默认路径",
   "setting__sync_local_path_title": "歌单中本地歌曲文件的复制目标目录",
   "setting__sync_local_select_path": "选择本地歌曲同步目录",
   "setting__sync_mode": "同步模式",

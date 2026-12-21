@@ -33,6 +33,10 @@ const getLocalMeta = (musicInfo: LX.Music.MusicInfo): LX.Music.MusicInfoMeta_loc
 }
 
 const buildFileName = (musicInfo: LX.Music.MusicInfo, meta: LX.Music.MusicInfoMeta_local): string => {
+  // 优先用源文件原始文件名：与歌单条目 meta.filePath 的 basename 一致，
+  // 跨端同步后「配置目录 + 文件名」解析才能对上
+  const origName = path.basename(meta.filePath)
+  if (origName) return origName
   const ext = meta.ext || path.extname(meta.filePath).slice(1) || 'mp3'
   const base = filterFileName(clipFileNameLength(formatMusicName(global.lx.appSetting['download.fileName'], musicInfo.name, musicInfo.singer)))
   return `${base || musicInfo.id || 'unknown'}.${ext}`

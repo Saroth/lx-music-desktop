@@ -170,8 +170,9 @@ export default ({
         break
       case 'sourceDetail': {
         const info = menuMusicInfo.value
+        // showItemInFolder 传文件路径会打开所在目录并选中该文件
         if (info?.source == 'local' && info.meta?.filePath) {
-          openDirInExplorer(String(info.meta.filePath).replace(/[\\/][^\\/]*$/, ''))
+          openDirInExplorer(String(info.meta.filePath))
         } else handleOpenMusicDetail(index)
         break
       }

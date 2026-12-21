@@ -578,6 +578,7 @@
   "setting__sync_local_path_change_btn": "Change",
   "setting__sync_local_path_label": "Current sync directory:",
   "setting__sync_local_path_open_label": "Click to open current directory",
+  "setting__sync_local_path_reset_btn": "Reset to Default",
   "setting__sync_local_path_title": "Target directory that local song files in playlists are copied to",
   "setting__sync_local_select_path": "Select local music sync directory",
   "setting__sync_mode": "Sync Mode",

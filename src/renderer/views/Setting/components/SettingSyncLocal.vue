@@ -11,12 +11,14 @@ dd(:aria-label="$t('setting__sync_local_path_title')")
       span.auto-hidden.hover(:aria-label="$t('setting__sync_local_path_open_label')" @click="openDirInExplorer(appSetting['syncLocal.path'])") {{ appSetting['syncLocal.path'] }}
     .p
       base-btn.btn(min @click="handleChangePath") {{ $t('setting__sync_local_path_change_btn') }}
+      base-btn.btn(min style="margin-left:10px" @click="handleResetPath") {{ $t('setting__sync_local_path_reset_btn') }}
 </template>
 
 <script>
 import { showSelectDialog, openDirInExplorer } from '@renderer/utils/ipc'
 import { useI18n } from '@renderer/plugins/i18n'
 import { appSetting, updateSetting } from '@renderer/store/setting'
+import defaultSetting from '@common/defaultSetting'
 
 export default {
   name: 'SettingSyncLocal',
@@ -34,11 +36,16 @@ export default {
       })
     }
 
+    const handleResetPath = () => {
+      updateSetting({ 'syncLocal.path': defaultSetting['syncLocal.path'] })
+    }
+
     return {
       appSetting,
       updateSetting,
       openDirInExplorer,
       handleChangePath,
+      handleResetPath,
     }
   },
 }

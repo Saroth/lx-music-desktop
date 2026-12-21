@@ -2,6 +2,7 @@ import { checkPath, joinPath, extname, basename, readFile, getFileStats } from '
 import { formatPlayTime } from '@common/utils/common'
 import { decodeKrc } from '@common/utils/lyricUtils/kg'
 import { type IAudioMetadata } from 'music-metadata/node'
+import { appSetting } from '@renderer/store/setting'
 
 export const checkDownloadFileAvailable = async(musicInfo: LX.Download.ListItem, savePath: string): Promise<boolean> => {
   return musicInfo.isComplate && !/\.ape$/.test(musicInfo.metadata.fileName) &&
@@ -9,7 +10,7 @@ export const checkDownloadFileAvailable = async(musicInfo: LX.Download.ListItem,
 }
 
 export const checkLocalFileAvailable = async(musicInfo: LX.Music.MusicInfoLocal): Promise<boolean> => {
-  return checkPath(musicInfo.meta.filePath)
+  return !!(await getLocalFilePath(musicInfo))
 }
 
 /**
@@ -34,7 +35,20 @@ export const getDownloadFilePath = async(musicInfo: LX.Download.ListItem, savePa
   return ''
 }
 
+/**
+ * 解析本地歌曲文件路径：
+ * 1. 优先「同步目录 + 文件名」（跨端同步/手动拷入的文件，歌单里存的可能是别的设备的路径）
+ * 2. 兜底原始路径（本机导入的文件）
+ */
 export const getLocalFilePath = async(musicInfo: LX.Music.MusicInfoLocal): Promise<string> => {
+  const baseName = basename(musicInfo.meta.filePath)
+  if (baseName) {
+    const syncPath = appSetting['syncLocal.path']
+    if (syncPath) {
+      const path = joinPath(syncPath, baseName)
+      if (await checkPath(path)) return path
+    }
+  }
   return (await checkPath(musicInfo.meta.filePath)) ? musicInfo.meta.filePath : ''
 }
 
