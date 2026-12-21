@@ -668,6 +668,8 @@
   "sync__overwrite_btn_remote_local": "\"Remote List\" Overwrite \"Local List\"",
   "sync__overwrite_label": "Overwrite",
   "sync__overwrite_tip": "Overwrite: ",
+  "sync_local_file_syncing_tip": "Local file is syncing, please try again later",
+  "sync_local_file_missing_tip": "Local file does not exist, cannot play",
   "sync_status_disabled": "not connected",
   "tag__high_quality": "HQ",
   "tag__lossless": "SQ",

@@ -3,6 +3,8 @@ import fsp from 'fs/promises'
 import path from 'path'
 import log from '@main/modules/sync/log'
 import { LIST_IDS } from '@common/constants'
+import { WIN_MAIN_RENDERER_EVENT_NAME } from '@common/ipcNames'
+import { sendEvent } from '@main/modules/winMain'
 import { registerSyncFile } from '@main/modules/syncLocalMusic'
 
 /**
@@ -22,6 +24,11 @@ const fileKeyOf = (musicInfo: LX.Music.MusicInfo) => `${musicInfo.name}|${musicI
 let socket: LX.Sync.Client.Socket | null = null
 let hooked = false
 let unsupported = false
+// 正在传输中的 key（渲染进程据此提示"同步中"并拒播）
+const syncingKeys = new Set<string>()
+const broadcastSyncing = () => {
+  sendEvent(WIN_MAIN_RENDERER_EVENT_NAME.sync_local_file_state, [...syncingKeys])
+}
 let queue: Promise<void> = Promise.resolve()
 const enqueue = (fn: () => Promise<void>) => {
   queue = queue.then(fn).catch(err => { log.error('[fileSync]', err) })
@@ -75,45 +82,54 @@ const pass = async() => {
     return
   }
   const hubMap = new Map(hub.map(e => [e.key, e]))
+  const passKeys = needs.map(e => e.key)
+  passKeys.forEach(k => syncingKeys.add(k))
+  broadcastSyncing()
 
-  for (const e of available) {
-    if (hubMap.has(e.key)) continue
-    // eslint-disable-next-line no-await-in-loop
-    const buf = await fsp.readFile(e.readPath!)
-    const b64 = buf.toString('base64')
-    if (!b64.length) {
+  try {
+    for (const e of available) {
+      if (hubMap.has(e.key)) continue
       // eslint-disable-next-line no-await-in-loop
-      await sock.remoteQueueFile.file_hub_write(e.key, e.baseName, 0, '', true)
-    }
-    for (let i = 0; i < b64.length; i += CHUNK_B64) {
-      const slice = b64.slice(i, i + CHUNK_B64)
-      const isLast = i + CHUNK_B64 >= b64.length
+      const buf = await fsp.readFile(e.readPath!)
+      const b64 = buf.toString('base64')
+      if (!b64.length) {
       // eslint-disable-next-line no-await-in-loop
-      await sock.remoteQueueFile.file_hub_write(e.key, e.baseName, i / 4 * 3, slice, isLast)
+        await sock.remoteQueueFile.file_hub_write(e.key, e.baseName, 0, '', true)
+      }
+      for (let i = 0; i < b64.length; i += CHUNK_B64) {
+        const slice = b64.slice(i, i + CHUNK_B64)
+        const isLast = i + CHUNK_B64 >= b64.length
+        // eslint-disable-next-line no-await-in-loop
+        await sock.remoteQueueFile.file_hub_write(e.key, e.baseName, i / 4 * 3, slice, isLast)
+      }
+      hubMap.set(e.key, { key: e.key, fileName: e.baseName, size: buf.length })
+      log.info(`[fileSync] pushed ${e.baseName}`)
     }
-    hubMap.set(e.key, { key: e.key, fileName: e.baseName, size: buf.length })
-    log.info(`[fileSync] pushed ${e.baseName}`)
-  }
 
-  for (const e of needs) {
-    const h = hubMap.get(e.key)
-    if (!h) continue
-    const chunks: string[] = []
-    let offset = 0
-    for (;;) {
+    for (const e of needs) {
+      const h = hubMap.get(e.key)
+      if (!h) continue
+      const chunks: string[] = []
+      let offset = 0
+      for (;;) {
       // eslint-disable-next-line no-await-in-loop
-      const { data, eof } = await sock.remoteQueueFile.file_hub_read(e.key, offset, CHUNK_RAW)
-      chunks.push(data)
-      const consumed = Buffer.from(data, 'base64').length
-      offset += consumed
-      if (eof || consumed == 0) break
+        const { data, eof } = await sock.remoteQueueFile.file_hub_read(e.key, offset, CHUNK_RAW)
+        chunks.push(data)
+        const consumed = Buffer.from(data, 'base64').length
+        offset += consumed
+        if (eof || consumed == 0) break
+      }
+      // eslint-disable-next-line no-await-in-loop
+      await fsp.mkdir(path.dirname(e.syncPath), { recursive: true })
+      // eslint-disable-next-line no-await-in-loop
+      await fsp.writeFile(e.syncPath, Buffer.concat(chunks.map(c => Buffer.from(c, 'base64'))))
+      registerSyncFile(e.musicInfo, e.baseName)
+      broadcastSyncing()
+      log.info(`[fileSync] downloaded ${e.baseName}`)
     }
-    // eslint-disable-next-line no-await-in-loop
-    await fsp.mkdir(path.dirname(e.syncPath), { recursive: true })
-    // eslint-disable-next-line no-await-in-loop
-    await fsp.writeFile(e.syncPath, Buffer.concat(chunks.map(c => Buffer.from(c, 'base64'))))
-    registerSyncFile(e.musicInfo, e.baseName)
-    log.info(`[fileSync] downloaded ${e.baseName}`)
+  } finally {
+    passKeys.forEach(k => syncingKeys.delete(k))
+    broadcastSyncing()
   }
 }
 

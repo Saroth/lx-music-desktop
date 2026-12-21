@@ -2,6 +2,7 @@ import { encodePath } from '@common/utils/common'
 import { updateListMusics } from '@renderer/store/list/action'
 import { saveLyric, saveMusicUrl } from '@renderer/utils/ipc'
 import { getLocalFilePath } from '@renderer/utils/music'
+import { isLocalFileSyncing } from '@renderer/store/syncLocal'
 
 import {
   buildLyricInfo,
@@ -75,6 +76,9 @@ export const getMusicUrl = async({ musicInfo, isRefresh, allowToggleSource = tru
   if (!isRefresh) {
     const path = await getLocalFilePath(musicInfo)
     if (path) return encodePath(path)
+    // 文件未同步/不存在：拒绝换源，避免按文件名找到在线的错误歌曲
+    const msg = window.i18n.t(isLocalFileSyncing(musicInfo) ? 'sync_local_file_syncing_tip' : 'sync_local_file_missing_tip')
+    throw new Error(msg)
   }
 
   try {

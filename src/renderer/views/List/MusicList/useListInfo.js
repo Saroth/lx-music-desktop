@@ -2,6 +2,7 @@ import { ref, watch, computed, onBeforeUnmount } from '@common/utils/vueTools'
 import { playMusicInfo, playInfo } from '@renderer/store/player/state'
 import { getListMusics } from '@renderer/store/list/action'
 import { appSetting } from '@renderer/store/setting'
+import { refreshLocalFileAvailability } from '@renderer/store/syncLocal'
 
 
 export default ({ props, onLoadedList }) => {
@@ -23,6 +24,10 @@ export default ({ props, onLoadedList }) => {
   }, {
     immediate: true,
   })
+
+  watch(list, l => {
+    refreshLocalFileAvailability(l)
+  }, { immediate: true })
 
   const playerInfo = computed(() => ({
     isPlayList: playMusicInfo.listId == props.listId,

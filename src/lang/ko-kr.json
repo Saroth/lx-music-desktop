@@ -668,6 +668,8 @@
   "sync__overwrite_btn_remote_local": "\"원격 목록\"으로 \"로컬 목록\" 덮어쓰기",
   "sync__overwrite_label": "덮어쓰기",
   "sync__overwrite_tip": "덮어쓰기: ",
+  "sync_local_file_syncing_tip": "로컬 파일 동기화 중입니다. 잠시 후 다시 시도하세요",
+  "sync_local_file_missing_tip": "로컬 파일이 존재하지 않아 재생할 수 없습니다",
   "sync_status_disabled": "연결 안 됨",
   "tag__high_quality": "HQ",
   "tag__lossless": "SQ",
