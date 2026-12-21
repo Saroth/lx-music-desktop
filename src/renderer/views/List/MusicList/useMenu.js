@@ -2,6 +2,7 @@ import { computed, ref, shallowReactive, reactive, nextTick } from '@common/util
 import musicSdk from '@renderer/utils/musicSdk'
 import { useI18n } from '@renderer/plugins/i18n'
 import { hasDislike } from '@renderer/core/dislikeList'
+import { openDirInExplorer } from '@renderer/utils/ipc'
 
 export default ({
   assertApiSupport,
@@ -37,6 +38,7 @@ export default ({
   const t = useI18n()
   const menuLocation = shallowReactive({ x: 0, y: 0 })
   const isShowItemMenu = ref(false)
+  const menuMusicInfo = ref(null)
 
   const menus = computed(() => {
     return [
@@ -81,7 +83,7 @@ export default ({
         disabled: !itemMenuControl.copyName,
       },
       {
-        name: t('list__source_detail'),
+        name: menuMusicInfo.value?.source == 'local' ? t('list__open_file_location') : t('list__source_detail'),
         action: 'sourceDetail',
         disabled: !itemMenuControl.sourceDetail,
       },
@@ -104,7 +106,9 @@ export default ({
   })
 
   const showMenu = (event, musicInfo) => {
-    itemMenuControl.sourceDetail = !!musicSdk[musicInfo.source]?.getMusicDetailPageUrl
+    menuMusicInfo.value = musicInfo
+    // 本地歌曲无详情页，改为打开文件所在目录
+    itemMenuControl.sourceDetail = musicInfo.source == 'local' || !!musicSdk[musicInfo.source]?.getMusicDetailPageUrl
     // itemMenuControl.play =
     //   itemMenuControl.playLater =
     itemMenuControl.download = assertApiSupport(musicInfo.source) && musicInfo.source != 'local'
@@ -164,8 +168,13 @@ export default ({
       case 'remove':
         handleRemoveMusic(index)
         break
-      case 'sourceDetail':
-        handleOpenMusicDetail(index)
+      case 'sourceDetail': {
+        const info = menuMusicInfo.value
+        if (info?.source == 'local' && info.meta?.filePath) {
+          openDirInExplorer(String(info.meta.filePath).replace(/[\\/][^\\/]*$/, ''))
+        } else handleOpenMusicDetail(index)
+        break
+      }
     }
   }
 
