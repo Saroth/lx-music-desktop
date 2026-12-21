@@ -581,6 +581,16 @@ declare global {
       'download.isUseOtherSource': boolean
 
       /**
+       * 是否启用本地歌曲同步目录（自动将歌单中的本地歌曲复制到同步目录）
+       */
+      'syncLocal.enable': boolean
+
+      /**
+       * 本地歌曲同步目录
+       */
+      'syncLocal.path': string
+
+      /**
        * 主题id
        */
       'theme.id': string

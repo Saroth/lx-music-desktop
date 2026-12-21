@@ -127,6 +127,9 @@ const defaultSetting: LX.AppSetting = {
   'download.isEmbedLyricR': false,
   'download.isUseOtherSource': false,
 
+  'syncLocal.enable': true,
+  'syncLocal.path': path.join(os.homedir(), 'Music', 'lx-music-sync'),
+
   'search.isShowHotSearch': false,
   'search.isShowHistorySearch': false,
   'search.isFocusSearchBox': false,
