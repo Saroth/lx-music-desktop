@@ -154,6 +154,46 @@ const backfill = () => {
   })
 }
 
+/**
+ * 跨端同步会把同一首歌（同文件名）在各端的路径都落成条目：
+ * 按文件名去重，确定性保留 filePath 字典序最小的一条——
+ * 双端计算结果一致，删除互相收敛，不会互删成空。
+ */
+const normalizeLocalDuplicates = async() => {
+  const db = global.lx.worker.dbService
+  const ids = [LIST_IDS.DEFAULT, LIST_IDS.LOVE, ...(await db.getAllUserList()).map(l => l.id)]
+  for (const listId of ids) {
+    if (listId == LIST_IDS.TEMP) continue
+    // eslint-disable-next-line no-await-in-loop
+    const musicInfos = await db.getListMusics(listId)
+    const groups = new Map<string, LX.Music.MusicInfoLocal[]>()
+    for (const m of musicInfos) {
+      if (m.source != 'local') continue
+      const base = path.basename(m.meta.filePath)
+      if (!base) continue
+      const group = groups.get(base)
+      if (group) group.push(m)
+      else groups.set(base, [m])
+    }
+    for (const group of groups.values()) {
+      if (group.length < 2) continue
+      group.sort((a, b) => a.meta.filePath < b.meta.filePath ? -1 : a.meta.filePath > b.meta.filePath ? 1 : 0)
+      const removeIds = group.slice(1).map(m => m.id)
+      // eslint-disable-next-line no-await-in-loop
+      await global.lx.event_list.list_music_remove(listId, removeIds)
+    }
+  }
+}
+
+let normalizeTimer: NodeJS.Timeout | null = null
+const scheduleNormalize = () => {
+  if (normalizeTimer) clearTimeout(normalizeTimer)
+  normalizeTimer = setTimeout(() => {
+    normalizeTimer = null
+    enqueue(normalizeLocalDuplicates)
+  }, 1500)
+}
+
 const migratePath = (oldPath: string, newPath: string) => {
   enqueue(async() => {
     if (!oldPath || oldPath == newPath) return
@@ -188,6 +228,7 @@ export default () => {
   global.lx.event_list.on('list_music_add', async(listId, musicInfos) => { copyMusicInfos(musicInfos) })
   global.lx.event_list.on('list_music_overwrite', async(listId, musicInfos) => { copyMusicInfos(musicInfos) })
   global.lx.event_list.on('list_data_overwrite', async() => { backfill() })
+  global.lx.event_list.on('list_changed', async() => { scheduleNormalize() })
   global.lx.event_app.on('updated_config', (keys, setting) => {
     if (keys.includes('syncLocal.path') && setting['syncLocal.path'] && setting['syncLocal.path'] != currentPath) {
       const oldPath = currentPath
@@ -198,4 +239,5 @@ export default () => {
   })
 
   backfill()
+  scheduleNormalize()
 }
