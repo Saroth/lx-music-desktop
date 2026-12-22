@@ -135,7 +135,13 @@ const copyMusicInfos = (musicInfos: LX.Music.MusicInfo[]) => {
   const locals = musicInfos.filter(m => getLocalMeta(m) != null)
   if (!locals.length) return
   enqueue(async() => {
-    for (const musicInfo of locals) await copyOne(musicInfo)
+    for (const musicInfo of locals) {
+      try {
+        await copyOne(musicInfo)
+      } catch (err) {
+        console.error('[syncLocalMusic] copyOne failed:', err)
+      }
+    }
     flush()
   })
 }
@@ -148,7 +154,13 @@ const backfill = () => {
     for (const listId of ids) {
       if (listId == LIST_IDS.TEMP) continue
       const musicInfos = await db.getListMusics(listId)
-      for (const musicInfo of musicInfos) await copyOne(musicInfo)
+      for (const musicInfo of musicInfos) {
+        try {
+          await copyOne(musicInfo)
+        } catch (err) {
+          console.error('[syncLocalMusic] copyOne failed:', listId, err)
+        }
+      }
     }
     flush()
   })

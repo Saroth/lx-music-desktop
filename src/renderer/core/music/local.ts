@@ -1,100 +1,25 @@
 import { encodePath } from '@common/utils/common'
-import { saveMusicUrl } from '@renderer/utils/ipc'
 import { getLocalFilePath } from '@renderer/utils/music'
 import { isLocalFileSyncing } from '@renderer/store/syncLocal'
 
 import {
   buildLyricInfo,
   getCachedLyricInfo,
-  getOnlineOtherSourceMusicUrl,
-  getOnlineOtherSourceMusicUrlByLocal,
-  getOtherSource,
 } from './utils'
 
 
-const getOtherSourceByLocal = async<T>(musicInfo: LX.Music.MusicInfoLocal, handler: (infos: LX.Music.MusicInfoOnline[]) => Promise<T>) => {
-  let result: LX.Music.MusicInfoOnline[] = []
-  result = await getOtherSource(musicInfo)
-  if (result.length) try { return await handler(result) } catch {}
-  if (musicInfo.name.includes('-')) {
-    const [name, singer] = musicInfo.name.split('-').map(val => val.trim())
-    result = await getOtherSource({
-      ...musicInfo,
-      name,
-      singer,
-    }, true)
-    if (result.length) try { return await handler(result) } catch {}
-    result = await getOtherSource({
-      ...musicInfo,
-      name: singer,
-      singer: name,
-    }, true)
-    if (result.length) try { return await handler(result) } catch {}
-  }
-  let fileName = musicInfo.meta.filePath.split(/\/|\\/).at(-1)
-  if (fileName) {
-    fileName = fileName.substring(0, fileName.lastIndexOf('.'))
-    if (fileName != musicInfo.name) {
-      if (fileName.includes('-')) {
-        const [name, singer] = fileName.split('-').map(val => val.trim())
-        result = await getOtherSource({
-          ...musicInfo,
-          name,
-          singer,
-        }, true)
-        if (result.length) try { return await handler(result) } catch {}
-        result = await getOtherSource({
-          ...musicInfo,
-          name: singer,
-          singer: name,
-        }, true)
-      } else {
-        result = await getOtherSource({
-          ...musicInfo,
-          name: fileName,
-          singer: '',
-        }, true)
-      }
-      if (result.length) try { return await handler(result) } catch {}
-    }
-  }
-
-  throw new Error('source not found')
-}
-
-export const getMusicUrl = async({ musicInfo, isRefresh, allowToggleSource = true, onToggleSource = () => {} }: {
+// 本地歌只解析本地文件：isRefresh（播放失败后的刷新）同样不走在线换源，
+// 否则会按歌名找到在线的错误歌曲；文件缺失时统一拒绝播放
+export const getMusicUrl = async({ musicInfo }: {
   musicInfo: LX.Music.MusicInfoLocal
   isRefresh: boolean
   allowToggleSource?: boolean
   onToggleSource?: (musicInfo?: LX.Music.MusicInfoOnline) => void
 }): Promise<string> => {
-  if (!isRefresh) {
-    const path = await getLocalFilePath(musicInfo)
-    if (path) return encodePath(path)
-    // 文件未同步/不存在：拒绝换源，避免按文件名找到在线的错误歌曲
-    const msg = window.i18n.t(isLocalFileSyncing(musicInfo) ? 'sync_local_file_syncing_tip' : 'sync_local_file_missing_tip')
-    throw new Error(msg)
-  }
-
-  try {
-    return await getOnlineOtherSourceMusicUrlByLocal(musicInfo, isRefresh).then(({ url, quality, isFromCache }) => {
-      if (!isFromCache) void saveMusicUrl(musicInfo, quality, url)
-      return url
-    })
-  } catch {}
-
-  if (!allowToggleSource) throw new Error('failed')
-
-  onToggleSource()
-  return getOtherSourceByLocal(musicInfo, async(otherSource) => {
-    return getOnlineOtherSourceMusicUrl({ musicInfos: [...otherSource], onToggleSource, isRefresh }).then(({ url, quality: targetQuality, musicInfo: targetMusicInfo, isFromCache }) => {
-      // saveLyric(musicInfo, data.lyricInfo)
-      if (!isFromCache) void saveMusicUrl(targetMusicInfo, targetQuality, url)
-
-      // TODO: save url ?
-      return url
-    })
-  })
+  const path = await getLocalFilePath(musicInfo)
+  if (path) return encodePath(path)
+  const msg = window.i18n.t(isLocalFileSyncing(musicInfo) ? 'sync_local_file_syncing_tip' : 'sync_local_file_missing_tip')
+  throw new Error(msg)
 }
 
 export const getPicUrl = async({ musicInfo, isRefresh }: {
