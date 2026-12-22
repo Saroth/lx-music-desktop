@@ -24,10 +24,14 @@ const fileKeyOf = (musicInfo: LX.Music.MusicInfo) => `${musicInfo.name}|${musicI
 let socket: LX.Sync.Client.Socket | null = null
 let hooked = false
 let unsupported = false
-// 正在传输中的 key（渲染进程据此提示"同步中"并拒播）
+// 正在传输中的 key + 进度（渲染进程据此提示"同步中"、置灰、显示进度）
 const syncingKeys = new Set<string>()
+const syncProgress = new Map<string, number>()
 const broadcastSyncing = () => {
-  sendEvent(WIN_MAIN_RENDERER_EVENT_NAME.sync_local_file_state, [...syncingKeys])
+  sendEvent(WIN_MAIN_RENDERER_EVENT_NAME.sync_local_file_state, {
+    keys: [...syncingKeys],
+    progress: Object.fromEntries(syncProgress),
+  })
 }
 let queue: Promise<void> = Promise.resolve()
 const enqueue = (fn: () => Promise<void>) => {
@@ -124,7 +128,10 @@ const pass = async() => {
   }
   const hubMap = new Map(hub.map(e => [e.key, e]))
   const passKeys = needs.map(e => e.key)
-  passKeys.forEach(k => syncingKeys.add(k))
+  passKeys.forEach(k => {
+    syncingKeys.add(k)
+    syncProgress.delete(k)
+  })
   broadcastSyncing()
 
   try {
@@ -158,8 +165,12 @@ const pass = async() => {
         chunks.push(data)
         const consumed = Buffer.from(data, 'base64').length
         offset += consumed
+        if (h.size > 0) syncProgress.set(e.key, Math.min(99, Math.floor(offset / h.size * 100)))
+        broadcastSyncing()
         if (eof || consumed == 0) break
       }
+      syncProgress.set(e.key, 100)
+      broadcastSyncing()
       // eslint-disable-next-line no-await-in-loop
       await fsp.mkdir(path.dirname(e.syncPath), { recursive: true })
       // eslint-disable-next-line no-await-in-loop
@@ -169,7 +180,10 @@ const pass = async() => {
       log.info(`[fileSync] downloaded ${e.baseName}`)
     }
   } finally {
-    passKeys.forEach(k => syncingKeys.delete(k))
+    passKeys.forEach(k => {
+      syncingKeys.delete(k)
+      syncProgress.delete(k)
+    })
     broadcastSyncing()
   }
 }

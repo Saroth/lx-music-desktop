@@ -11,9 +11,10 @@ export { fileKeyOf }
  * - unavailable：文件不可解析的本地歌 id（异步探测，用于列表置灰与拒播）
  */
 
-const state = reactive({
-  syncing: [] as string[],
-  unavailable: new Set<string>(),
+const state = reactive<{ syncing: string[], progress: Record<string, number>, unavailable: Set<string> }>({
+  syncing: [],
+  progress: {},
+  unavailable: new Set(),
 })
 
 let tracked: LX.Music.MusicInfo[] = []
@@ -24,6 +25,14 @@ export const isLocalFileSyncing = (musicInfo: LX.Music.MusicInfo): boolean => {
 
 export const isLocalFileUnavailable = (musicInfo: LX.Music.MusicInfo): boolean => {
   return musicInfo.source == 'local' && state.unavailable.has(musicInfo.id)
+}
+
+/** 同步进度（0-100），未在同步返回 null */
+export const getLocalFileSyncProgress = (musicInfo: LX.Music.MusicInfo): number | null => {
+  if (musicInfo.source != 'local') return null
+  const key = fileKeyOf(musicInfo)
+  if (!state.syncing.includes(key)) return null
+  return state.progress[key] ?? 0
 }
 
 export const refreshLocalFileAvailability = async(items: LX.Music.MusicInfo[]) => {
@@ -37,7 +46,8 @@ export const refreshLocalFileAvailability = async(items: LX.Music.MusicInfo[]) =
   }
 }
 
-rendererOn<string[]>(WIN_MAIN_RENDERER_EVENT_NAME.sync_local_file_state, ({ params }) => {
-  state.syncing = params
+rendererOn<{ keys: string[], progress: Record<string, number> }>(WIN_MAIN_RENDERER_EVENT_NAME.sync_local_file_state, ({ params }) => {
+  state.syncing = params.keys
+  state.progress = params.progress
   void refreshLocalFileAvailability(tracked)
 })

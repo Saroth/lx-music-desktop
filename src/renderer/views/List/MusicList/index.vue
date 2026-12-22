@@ -44,6 +44,7 @@
           <div class="list-item-cell auto name" :aria-label="item.name">
             <span class="select name">{{ item.name }}</span>
             <span v-if="isShowSource" class="no-select label-source">{{ item.source }}</span>
+            <span v-if="getLocalFileSyncProgress(item) != null" class="no-select label-source" style="color: var(--color-primary)">{{ $t('sync_local_syncing_progress', { percent: getLocalFileSyncProgress(item) }) }}</span>
           </div>
           <div class="list-item-cell" style="flex: 0 0 22%;"><span class="select" :aria-label="item.singer">{{ item.singer }}</span></div>
           <div class="list-item-cell" style="flex: 0 0 22%;"><span class="select" :aria-label="item.meta.albumName">{{ item.meta.albumName }}</span></div>
@@ -76,6 +77,7 @@
           <div class="list-item-cell auto name">
             <span class="select name" :aria-label="item.name">{{ item.name }}</span>
             <span v-if="isShowSource" class="no-select label-source">{{ item.source }}</span>
+            <span v-if="getLocalFileSyncProgress(item) != null" class="no-select label-source" style="color: var(--color-primary)">{{ $t('sync_local_syncing_progress', { percent: getLocalFileSyncProgress(item) }) }}</span>
           </div>
           <div class="list-item-cell" style="flex: 0 0 25%;"><span class="select" :aria-label="item.singer">{{ item.singer }}</span></div>
           <div class="list-item-cell" style="flex: 0 0 28%;"><span class="select" :aria-label="item.meta.albumName">{{ item.meta.albumName }}</span></div>
@@ -106,7 +108,7 @@
 <script>
 import { clipboardWriteText } from '@common/utils/electron'
 import { assertApiSupport } from '@renderer/store/utils'
-import { isLocalFileUnavailable } from '@renderer/store/syncLocal'
+import { isLocalFileUnavailable, getLocalFileSyncProgress } from '@renderer/store/syncLocal'
 import SearchList from './components/SearchList.vue'
 import MusicSortModal from './components/MusicSortModal.vue'
 import MusicToggleModal from './components/MusicToggleModal.vue'
@@ -322,6 +324,7 @@ export default {
       handleListRightClick,
       assertApiSupport,
       isLocalFileUnavailable,
+      getLocalFileSyncProgress,
 
       isShowListAdd,
       isMove,

@@ -679,6 +679,7 @@
   "sync__overwrite_tip": "Overwrite: ",
   "sync_local_file_syncing_tip": "Local file is syncing, please try again later",
   "sync_local_file_missing_tip": "Local file does not exist, cannot play",
+  "sync_local_syncing_progress": "Syncing ({percent}%)",
   "sync_status_disabled": "not connected",
   "tag__high_quality": "HQ",
   "tag__lossless": "SQ",
