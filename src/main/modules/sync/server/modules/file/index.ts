@@ -6,7 +6,7 @@ import { LIST_IDS } from '@common/constants'
 import { decodePath } from '@common/utils/common'
 import { getConnectedClients } from '@main/modules/sync/server/server/server'
 import { registerSyncFile } from '@main/modules/syncLocalMusic'
-import { pushKeys, pushProgress, broadcastFileState } from '@main/modules/sync/fileState'
+import { pushKeys, pushProgress, downloadKeys, downloadProgress, broadcastFileState } from '@main/modules/sync/fileState'
 
 /**
  * 二期：同步文件传输（hub 模式）。
@@ -15,7 +15,7 @@ import { pushKeys, pushProgress, broadcastFileState } from '@main/modules/sync/f
  */
 
 interface HubEntry { fileName: string, size: number, absPath: string }
-interface WriteSession { owner: unknown, fileName: string, discard: boolean, buffers: Buffer[], received: number }
+interface WriteSession { owner: unknown, fileName: string, discard: boolean, partPath: string, received: number }
 
 const getSyncDir = () => global.lx.appSetting['syncLocal.path']
 
@@ -77,20 +77,35 @@ const handler = {
     return [...hub.entries()].map(([key, e]) => ({ key, fileName: e.fileName, size: e.size }))
   },
 
+  /** 查询某 key 在服务端已接收字节（断点续传起点）；已存在完整文件返回 done */
+  async file_hub_status(socket: LX.Sync.Server.Socket, key: string, fileName: string): Promise<{ done: boolean, received: number }> {
+    fileName = decodePath(fileName)
+    const dest = path.join(getSyncDir(), fileName)
+    if (fs.existsSync(dest)) return { done: true, received: 0 }
+    const partPath = dest + '.part'
+    const received = fs.existsSync(partPath) ? fs.statSync(partPath).size : 0
+    return { done: false, received }
+  },
+
   async file_hub_write(socket: LX.Sync.Server.Socket, key: string, fileName: string, offset: number, data: string, isLast: boolean, totalSize: number = 0) {
     fileName = decodePath(fileName)
     let session = writeSessions.get(key)
     if (!session) {
       const dest = path.join(getSyncDir(), fileName)
+      const partPath = dest + '.part'
+      const discard = fs.existsSync(dest)
+      // 断点续传：恢复已有过程文件的字节数
+      let received = 0
+      if (!discard && fs.existsSync(partPath)) received = fs.statSync(partPath).size
       session = {
         owner: socket,
         fileName,
-        discard: fs.existsSync(dest),
-        buffers: [],
-        received: 0,
+        discard,
+        partPath,
+        received,
       }
       writeSessions.set(key, session)
-      // 推送方断线时清理未完成会话，避免进度卡死
+      // 推送方断线时清理未完成会话（保留 .part 供续传），避免进度卡死
       socket.onClose(() => {
         if (writeSessions.get(key) !== session) return
         writeSessions.delete(key)
@@ -101,8 +116,24 @@ const handler = {
     }
     // 不同客户端并发推同一 key 时，先到者胜，后者丢弃
     if (session.owner === socket && !session.discard) {
+      // offset 与过程文件对齐：0=重开，小于=回退截断，大于=无法补洞报错
+      if (offset === 0) {
+        if (session.received > 0) {
+          await fsp.truncate(session.partPath, 0)
+          session.received = 0
+        }
+      } else if (offset < session.received) {
+        await fsp.truncate(session.partPath, offset)
+        session.received = offset
+      } else if (offset > session.received) {
+        throw new Error('offset mismatch')
+      }
       const buf = Buffer.from(data, 'base64')
-      session.buffers.push(buf)
+      if (buf.length) {
+        await fsp.mkdir(getSyncDir(), { recursive: true })
+        await fsp.appendFile(session.partPath, buf)
+      }
+      // eslint-disable-next-line require-atomic-updates -- 单线程 JS，await 后 session 引用不变
       session.received += buf.length
       pushKeys.add(key)
       if (totalSize > 0) pushProgress.set(key, Math.min(99, Math.floor(session.received / totalSize * 100)))
@@ -111,13 +142,18 @@ const handler = {
     if (isLast) {
       writeSessions.delete(key)
       if (session.owner === socket && !session.discard) {
-        const buf = Buffer.concat(session.buffers)
+        const dest = path.join(getSyncDir(), session.fileName)
         await fsp.mkdir(getSyncDir(), { recursive: true })
-        await fsp.writeFile(path.join(getSyncDir(), session.fileName), buf)
+        if (fs.existsSync(session.partPath)) {
+          if (fs.existsSync(dest)) await fsp.unlink(session.partPath).catch(() => {})
+          else await fsp.rename(session.partPath, dest)
+        } else if (!fs.existsSync(dest)) {
+          await fsp.writeFile(dest, '')
+        }
         pushedFiles.set(key, session.fileName)
         // eslint-disable-next-line require-atomic-updates -- 单线程 JS，失效重算无害
         hubCache = null
-        log.info(`[fileSync] hub received ${session.fileName} (${buf.length} bytes)`)
+        log.info(`[fileSync] hub received ${session.fileName} (${session.received} bytes)`)
         pushProgress.set(key, 100)
         broadcastFileState()
       }
@@ -146,8 +182,23 @@ const handler = {
 /**
  * 服务端缺文件时从已连接的客户端拉取（互补同步，播放/解析失败时触发）
  */
+// 同 key 拉取去重：可用性探测会对缺失文件反复触发 pull，避免并发拉同一文件
+const pulls = new Map<string, Promise<boolean>>()
+
 export const pullFromClients = async(key: string, fileName: string): Promise<boolean> => {
   fileName = decodePath(fileName)
+  const inflight = pulls.get(key)
+  if (inflight) return inflight
+  const task = pullFromClientsInner(key, fileName)
+  pulls.set(key, task)
+  try {
+    return await task
+  } finally {
+    pulls.delete(key)
+  }
+}
+
+const pullFromClientsInner = async(key: string, fileName: string): Promise<boolean> => {
   const syncDir = getSyncDir()
   const dest = path.join(syncDir, fileName)
   if (fs.existsSync(dest)) {
@@ -155,28 +206,59 @@ export const pullFromClients = async(key: string, fileName: string): Promise<boo
     hubCache = null
     return true
   }
+  const partPath = dest + '.part'
   for (const client of getConnectedClients()) {
     try {
       const manifest = await client.remoteQueueFile.file_sync_manifest()
       const entry = manifest.find((e: LX.Sync.FileManifestEntry) => e.key == key)
       if (!entry) continue
-      const chunks: Buffer[] = []
-      let offset = 0
-      for (;;) {
-        // eslint-disable-next-line no-await-in-loop
-        const { data, eof } = await client.remoteQueueFile.file_sync_read(key, offset, 240 * 1024)
-        const buf = Buffer.from(data, 'base64')
-        chunks.push(buf)
-        offset += buf.length
-        if (eof || !buf.length) break
-      }
       await fsp.mkdir(syncDir, { recursive: true })
-      await fsp.writeFile(dest, Buffer.concat(chunks))
-      pushedFiles.set(key, fileName)
-      // eslint-disable-next-line require-atomic-updates -- 单线程 JS
-      hubCache = null
-      log.info(`[fileSync] pulled ${fileName} from client (${offset} bytes)`)
-      return true
+      // 断点续传：从过程文件已有字节继续
+      let offset = fs.existsSync(partPath) ? fs.statSync(partPath).size : 0
+      if (entry.size > 0 && offset > entry.size) {
+        await fsp.truncate(partPath, 0)
+        offset = 0
+      }
+      if (entry.size > 0 && offset == entry.size) {
+        if (fs.existsSync(dest)) await fsp.unlink(partPath).catch(() => {})
+        else await fsp.rename(partPath, dest)
+        pushedFiles.set(key, fileName)
+        // eslint-disable-next-line require-atomic-updates -- 单线程 JS
+        hubCache = null
+        log.info(`[fileSync] pulled ${fileName} (resumed complete)`)
+        return true
+      }
+      downloadKeys.add(key)
+      downloadProgress.set(key, offset > 0 && entry.size > 0 ? Math.min(99, Math.floor(offset / entry.size * 100)) : 0)
+      broadcastFileState()
+      try {
+        const fh = await fsp.open(partPath, offset > 0 ? 'a' : 'w')
+        try {
+          for (;;) {
+            // eslint-disable-next-line no-await-in-loop
+            const { data, eof } = await client.remoteQueueFile.file_sync_read(key, offset, 240 * 1024)
+            const buf = Buffer.from(data, 'base64')
+            if (buf.length) await fh.write(buf)
+            offset += buf.length
+            if (entry.size > 0) downloadProgress.set(key, Math.min(99, Math.floor(offset / entry.size * 100)))
+            broadcastFileState()
+            if (eof || !buf.length) break
+          }
+        } finally {
+          await fh.close()
+        }
+        if (fs.existsSync(dest)) await fsp.unlink(partPath).catch(() => {})
+        else await fsp.rename(partPath, dest)
+        pushedFiles.set(key, fileName)
+        // eslint-disable-next-line require-atomic-updates -- 单线程 JS
+        hubCache = null
+        log.info(`[fileSync] pulled ${fileName} from client (${offset} bytes)`)
+        return true
+      } finally {
+        downloadKeys.delete(key)
+        downloadProgress.delete(key)
+        broadcastFileState()
+      }
     } catch {
       // 老客户端不支持或该端没有此文件，尝试下一个
       continue

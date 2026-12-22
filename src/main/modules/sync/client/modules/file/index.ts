@@ -128,18 +128,31 @@ const pass = async() => {
   try {
     for (const e of available) {
       if (hubMap.has(e.key)) continue
+      // 断点续传：查服务端已接收字节，从该偏移继续推
+      let start = 0
+      try {
+        // eslint-disable-next-line no-await-in-loop
+        const st = await sock.remoteQueueFile.file_hub_status(e.key, e.baseName)
+        if (st.done) {
+          hubMap.set(e.key, { key: e.key, fileName: e.baseName, size: 0 })
+          continue
+        }
+        start = st.received
+      } catch {
+        // 老服务端不支持状态查询，从头推
+      }
+      if (start % 3) start -= start % 3
       // eslint-disable-next-line no-await-in-loop
       const buf = await fsp.readFile(e.readPath!)
       const b64 = buf.toString('base64')
-      if (!b64.length) {
-      // eslint-disable-next-line no-await-in-loop
-        await sock.remoteQueueFile.file_hub_write(e.key, e.baseName, 0, '', true, 0)
-      }
-      for (let i = 0; i < b64.length; i += CHUNK_B64) {
+      let i = start / 3 * 4
+      for (;;) {
         const slice = b64.slice(i, i + CHUNK_B64)
         const isLast = i + CHUNK_B64 >= b64.length
         // eslint-disable-next-line no-await-in-loop
         await sock.remoteQueueFile.file_hub_write(e.key, e.baseName, i / 4 * 3, slice, isLast, buf.length)
+        if (isLast) break
+        i += CHUNK_B64
       }
       hubMap.set(e.key, { key: e.key, fileName: e.baseName, size: buf.length })
       log.info(`[fileSync] pushed ${e.baseName}`)
@@ -148,24 +161,62 @@ const pass = async() => {
     for (const e of needs) {
       const h = hubMap.get(e.key)
       if (!h) continue
-      const chunks: string[] = []
-      let offset = 0
-      for (;;) {
       // eslint-disable-next-line no-await-in-loop
-        const { data, eof } = await sock.remoteQueueFile.file_hub_read(e.key, offset, CHUNK_RAW)
-        chunks.push(data)
-        const consumed = Buffer.from(data, 'base64').length
-        offset += consumed
-        if (h.size > 0) syncProgress.set(e.key, Math.min(99, Math.floor(offset / h.size * 100)))
-        broadcastSyncing()
-        if (eof || consumed == 0) break
+      if (await fsp.stat(e.syncPath).then(() => true).catch(() => false)) {
+        registerSyncFile(e.musicInfo, e.baseName)
+        continue
+      }
+      await fsp.mkdir(path.dirname(e.syncPath), { recursive: true })
+      // 断点续传：过程文件 .part 放同步目录，重连后从已有字节继续
+      const partPath = e.syncPath + '.part'
+      let offset = 0
+      // eslint-disable-next-line no-await-in-loop
+      const partStat = await fsp.stat(partPath).catch(() => null)
+      if (partStat) {
+        offset = partStat.size
+        if (h.size > 0 && offset > h.size) {
+          // eslint-disable-next-line no-await-in-loop
+          await fsp.unlink(partPath).catch(() => {})
+          offset = 0
+        } else if (h.size > 0 && offset == h.size) {
+          // eslint-disable-next-line no-await-in-loop
+          await fsp.rename(partPath, e.syncPath)
+          registerSyncFile(e.musicInfo, e.baseName)
+          log.info(`[fileSync] downloaded ${e.baseName} (resumed complete)`)
+          continue
+        }
+      }
+      if (h.size > 0) syncProgress.set(e.key, Math.min(99, Math.floor(offset / h.size * 100)))
+      broadcastSyncing()
+      let completed = false
+      // eslint-disable-next-line no-await-in-loop
+      const fh = await fsp.open(partPath, offset > 0 ? 'a' : 'w')
+      try {
+        for (;;) {
+          // eslint-disable-next-line no-await-in-loop
+          const { data, eof } = await sock.remoteQueueFile.file_hub_read(e.key, offset, CHUNK_RAW)
+          const buf = Buffer.from(data, 'base64')
+          if (buf.length) await fh.write(buf)
+          offset += buf.length
+          if (h.size > 0) syncProgress.set(e.key, Math.min(99, Math.floor(offset / h.size * 100)))
+          broadcastSyncing()
+          if (eof || !buf.length) {
+            completed = eof
+            break
+          }
+        }
+      } finally {
+        await fh.close()
+      }
+      if (!completed) {
+        // 未收完（连接中断）：保留 .part，下次续传
+        log.info(`[fileSync] download interrupted ${e.baseName} at ${offset} bytes`)
+        continue
       }
       syncProgress.set(e.key, 100)
       broadcastSyncing()
       // eslint-disable-next-line no-await-in-loop
-      await fsp.mkdir(path.dirname(e.syncPath), { recursive: true })
-      // eslint-disable-next-line no-await-in-loop
-      await fsp.writeFile(e.syncPath, Buffer.concat(chunks.map(c => Buffer.from(c, 'base64'))))
+      await fsp.rename(partPath, e.syncPath)
       registerSyncFile(e.musicInfo, e.baseName)
       broadcastSyncing()
       log.info(`[fileSync] downloaded ${e.baseName}`)

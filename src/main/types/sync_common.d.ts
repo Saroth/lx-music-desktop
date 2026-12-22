@@ -29,6 +29,7 @@ declare namespace LX {
       file_hub_manifest: () => FileManifestEntry[]
       file_hub_write: (key: string, fileName: string, offset: number, data: string, isLast: boolean, totalSize?: number) => { fileName: string }
       file_hub_read: (key: string, offset: number, length: number) => { data: string, eof: boolean }
+      file_hub_status: (key: string, fileName: string) => { done: boolean, received: number }
     }>
     type ServerSyncHandlerFileActions<Socket> = WarpSyncHandlerActions<Socket, ServerSyncFileActions>
 

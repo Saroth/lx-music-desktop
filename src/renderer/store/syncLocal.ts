@@ -47,7 +47,12 @@ export const refreshLocalFileAvailability = async(items: LX.Music.MusicInfo[]) =
 }
 
 rendererOn<{ keys: string[], progress: Record<string, number> }>(WIN_MAIN_RENDERER_EVENT_NAME.sync_local_file_state, ({ params }) => {
+  // 仅 keys 成员变化（同步开始/结束）时重查可用性：
+  // 每个进度 tick 都全列表重查会对缺失文件反复触发 pull，打满主进程导致进度卡顿
+  const prev = new Set(state.syncing)
+  const next = new Set(params.keys)
+  const membershipChanged = prev.size != next.size || [...next].some(k => !prev.has(k))
   state.syncing = params.keys
   state.progress = params.progress
-  void refreshLocalFileAvailability(tracked)
+  if (membershipChanged) void refreshLocalFileAvailability(tracked)
 })
