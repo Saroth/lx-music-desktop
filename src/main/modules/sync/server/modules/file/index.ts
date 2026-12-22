@@ -3,6 +3,7 @@ import fsp from 'fs/promises'
 import path from 'path'
 import log from '@main/modules/sync/log'
 import { LIST_IDS } from '@common/constants'
+import { decodePath } from '@common/utils/common'
 import { getConnectedClients } from '@main/modules/sync/server/server/server'
 import { registerSyncFile } from '@main/modules/syncLocalMusic'
 import { pushKeys, pushProgress, broadcastFileState } from '@main/modules/sync/fileState'
@@ -43,7 +44,7 @@ const buildHub = async(): Promise<Map<string, HubEntry>> => {
     const musics = await db.getListMusics(listId)
     for (const m of musics) {
       if (m.source != 'local') continue
-      const base = path.basename(m.meta.filePath)
+      const base = decodePath(path.basename(m.meta.filePath))
       if (!base) continue
       const key = fileKeyOf(m)
       if (hub.has(key)) continue
@@ -77,6 +78,7 @@ const handler = {
   },
 
   async file_hub_write(socket: LX.Sync.Server.Socket, key: string, fileName: string, offset: number, data: string, isLast: boolean, totalSize: number = 0) {
+    fileName = decodePath(fileName)
     let session = writeSessions.get(key)
     if (!session) {
       const dest = path.join(getSyncDir(), fileName)
@@ -145,6 +147,7 @@ const handler = {
  * 服务端缺文件时从已连接的客户端拉取（互补同步，播放/解析失败时触发）
  */
 export const pullFromClients = async(key: string, fileName: string): Promise<boolean> => {
+  fileName = decodePath(fileName)
   const syncDir = getSyncDir()
   const dest = path.join(syncDir, fileName)
   if (fs.existsSync(dest)) {

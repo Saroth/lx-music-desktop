@@ -1,5 +1,5 @@
 import { checkPath, joinPath, extname, basename, readFile, getFileStats } from '@common/utils/nodejs'
-import { formatPlayTime } from '@common/utils/common'
+import { formatPlayTime, decodePath } from '@common/utils/common'
 import { decodeKrc } from '@common/utils/lyricUtils/kg'
 import { type IAudioMetadata } from 'music-metadata/node'
 import { rendererInvoke } from '@common/rendererIpc'
@@ -45,27 +45,35 @@ export const fileKeyOf = (musicInfo: LX.Music.MusicInfo) => `${musicInfo.name}|$
  * 3. 都没有且对端已连接时，尝试从客户端拉取（服务端互补同步）
  */
 export const getLocalFilePath = async(musicInfo: LX.Music.MusicInfoLocal): Promise<string> => {
-  const baseName = basename(musicInfo.meta.filePath)
-  if (baseName) {
-    // 动态导入：本文件被 worker 引用，store/setting 顶层访问 window.lxData，静态导入会砸掉 worker
-    const { appSetting } = await import('@renderer/store/setting')
-    const syncPath = appSetting['syncLocal.path']
-    if (syncPath) {
-      const path = joinPath(syncPath, baseName)
+  const filePath = musicInfo.meta.filePath
+  const decoded = decodePath(filePath)
+  const baseDec = basename(decoded)
+  const baseRaw = basename(filePath)
+  // 动态导入：本文件被 worker 引用，store/setting 顶层访问 window.lxData，静态导入会砸掉 worker
+  const { appSetting } = await import('@renderer/store/setting')
+  const syncPath = appSetting['syncLocal.path']
+  // 干净（解码）形态优先：ExoPlayer/文件系统对含 % 的路径不友好
+  const candidates: string[] = []
+  const push = (p: string) => { if (p && !candidates.includes(p)) candidates.push(p) }
+  if (syncPath) {
+    if (baseDec) push(joinPath(syncPath, baseDec))
+    if (baseRaw && baseRaw != baseDec) push(joinPath(syncPath, baseRaw))
+  }
+  push(filePath)
+  push(decoded)
+  for (const candidate of candidates) {
+    // eslint-disable-next-line no-await-in-loop
+    if (await checkPath(candidate)) return candidate
+  }
+  // 双端互补：本机缺失 → 请求已连接的客户端上传
+  if (syncPath && baseDec) {
+    const pulled = await rendererInvoke<{ key: string, fileName: string }, boolean>(WIN_MAIN_RENDERER_EVENT_NAME.sync_local_pull_file, { key: fileKeyOf(musicInfo), fileName: baseDec }).catch(() => false)
+    if (pulled) {
+      const path = joinPath(syncPath, baseDec)
       if (await checkPath(path)) return path
     }
-    if (await checkPath(musicInfo.meta.filePath)) return musicInfo.meta.filePath
-    // 双端互补：本机缺失 → 请求已连接的客户端上传
-    if (syncPath) {
-      const pulled = await rendererInvoke<{ key: string, fileName: string }, boolean>(WIN_MAIN_RENDERER_EVENT_NAME.sync_local_pull_file, { key: fileKeyOf(musicInfo), fileName: baseName }).catch(() => false)
-      if (pulled) {
-        const path = joinPath(syncPath, baseName)
-        if (await checkPath(path)) return path
-      }
-    }
-    return ''
   }
-  return (await checkPath(musicInfo.meta.filePath)) ? musicInfo.meta.filePath : ''
+  return ''
 }
 
 

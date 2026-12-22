@@ -1,7 +1,7 @@
 import fs from 'fs'
 import path from 'path'
 import { LIST_IDS } from '@common/constants'
-import { filterFileName } from '@common/utils/common'
+import { filterFileName, decodePath } from '@common/utils/common'
 import { clipFileNameLength, formatMusicName } from '@common/utils/tools'
 import { log } from '@common/utils'
 import getStore from '@main/utils/store'
@@ -55,7 +55,7 @@ export const getOrphanFiles = async(): Promise<string[]> => {
     const musicInfos = await db.getListMusics(listId)
     for (const m of musicInfos) {
       if (m.source != 'local') continue
-      used.add(path.basename(m.meta.filePath))
+      used.add(decodePath(path.basename(m.meta.filePath)))
     }
   }
   return files.filter(f => !used.has(f) && /\.(mp3|flac|ogg|oga|wav|m4a)$/i.test(f))
@@ -63,6 +63,7 @@ export const getOrphanFiles = async(): Promise<string[]> => {
 
 /** 供二期文件同步登记托管文件（下载/接收后），目录迁移时一并迁移 */
 export const registerSyncFile = (musicInfo: LX.Music.MusicInfo, fileName: string) => {
+  fileName = decodePath(fileName)
   if (manifest[musicInfo.id] == fileName) return
   manifest[musicInfo.id] = fileName
   flush()
@@ -75,7 +76,7 @@ const getLocalMeta = (musicInfo: LX.Music.MusicInfo): LX.Music.MusicInfoMeta_loc
 const buildFileName = (musicInfo: LX.Music.MusicInfo, meta: LX.Music.MusicInfoMeta_local): string => {
   // 优先用源文件原始文件名：与歌单条目 meta.filePath 的 basename 一致，
   // 跨端同步后「配置目录 + 文件名」解析才能对上
-  const origName = path.basename(meta.filePath)
+  const origName = decodePath(path.basename(meta.filePath))
   if (origName) return origName
   const ext = meta.ext || path.extname(meta.filePath).slice(1) || 'mp3'
   const base = filterFileName(clipFileNameLength(formatMusicName(global.lx.appSetting['download.fileName'], musicInfo.name, musicInfo.singer)))
@@ -92,8 +93,8 @@ const copyOne = async(musicInfo: LX.Music.MusicInfo) => {
 
   const savedName = manifest[id]
   if (savedName) {
-    const baseName = path.basename(sourcePath)
-    // 老模板命名（歌名-歌手截断等）迁移为源文件 basename：播放按「同步目录+basename」匹配
+    const baseName = decodePath(path.basename(sourcePath))
+    // 老模板命名/百分号编码名迁移为解码后的源文件 basename：播放按「同步目录+basename」匹配
     if (baseName && savedName != baseName) {
       const savedPath = path.join(syncPath, savedName)
       const targetPath = path.join(syncPath, baseName)
@@ -118,7 +119,7 @@ const copyOne = async(musicInfo: LX.Music.MusicInfo) => {
   const resolvedSource = path.resolve(sourcePath)
   const resolvedSync = path.resolve(syncPath)
   if (resolvedSource == resolvedSync || resolvedSource.startsWith(resolvedSync + path.sep)) {
-    manifest[id] = path.basename(sourcePath)
+    manifest[id] = decodePath(path.basename(sourcePath))
     return
   }
   if (!fs.existsSync(sourcePath)) return
@@ -198,6 +199,35 @@ const normalizeLocalDuplicates = async() => {
 }
 
 let normalizeTimer: NodeJS.Timeout | null = null
+/** manifest 里遗留的百分号编码文件名：rename 磁盘文件并规范登记（不依赖歌单条目还在不在） */
+const migrateEncodedNames = () => {
+  enqueue(async() => {
+    const syncPath = global.lx.appSetting['syncLocal.path']
+    if (!syncPath) return
+    let changed = false
+    for (const key of Object.keys(manifest)) {
+      const name = manifest[key]
+      const decoded = decodePath(name)
+      if (decoded == name) continue
+      try {
+        const from = path.join(syncPath, name)
+        const to = path.join(syncPath, decoded)
+        if (fs.existsSync(from)) {
+          if (!fs.existsSync(to)) {
+            await fs.promises.mkdir(syncPath, { recursive: true })
+            await fs.promises.rename(from, to)
+          }
+        }
+        manifest[key] = decoded
+        changed = true
+      } catch (err) {
+        console.error('[syncLocalMusic] migrate encoded name failed:', key, err)
+      }
+    }
+    if (changed) flush()
+  })
+}
+
 const scheduleNormalize = () => {
   if (normalizeTimer) clearTimeout(normalizeTimer)
   normalizeTimer = setTimeout(() => {
@@ -250,6 +280,7 @@ export default () => {
     if (keys.includes('syncLocal.enable') && setting['syncLocal.enable']) backfill()
   })
 
+  migrateEncodedNames()
   backfill()
   scheduleNormalize()
 }

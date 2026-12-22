@@ -233,3 +233,13 @@ export const arrShuffle = <T>(array: T[]) => {
 
   return array
 }
+
+/** 还原被百分号编码的路径/文件名（content://、file:// URI 入参常见），非法编码原样返回 */
+export const decodePath = (p: string): string => {
+  if (!p.includes('%')) return p
+  try {
+    return decodeURIComponent(p)
+  } catch {
+    return p
+  }
+}
