@@ -3,9 +3,8 @@ import fsp from 'fs/promises'
 import path from 'path'
 import log from '@main/modules/sync/log'
 import { LIST_IDS } from '@common/constants'
-import { WIN_MAIN_RENDERER_EVENT_NAME } from '@common/ipcNames'
-import { sendEvent } from '@main/modules/winMain'
 import { registerSyncFile } from '@main/modules/syncLocalMusic'
+import { downloadKeys as syncingKeys, downloadProgress as syncProgress, broadcastFileState as broadcastSyncing } from '@main/modules/sync/fileState'
 
 /**
  * 二期：同步文件传输（客户端侧）。
@@ -24,15 +23,7 @@ const fileKeyOf = (musicInfo: LX.Music.MusicInfo) => `${musicInfo.name}|${musicI
 let socket: LX.Sync.Client.Socket | null = null
 let hooked = false
 let unsupported = false
-// 正在传输中的 key + 进度（渲染进程据此提示"同步中"、置灰、显示进度）
-const syncingKeys = new Set<string>()
-const syncProgress = new Map<string, number>()
-const broadcastSyncing = () => {
-  sendEvent(WIN_MAIN_RENDERER_EVENT_NAME.sync_local_file_state, {
-    keys: [...syncingKeys],
-    progress: Object.fromEntries(syncProgress),
-  })
-}
+// 传输状态共享（含对端推送本机的进度），广播由 fileState 统一
 let queue: Promise<void> = Promise.resolve()
 const enqueue = (fn: () => Promise<void>) => {
   queue = queue.then(fn).catch(err => { log.error('[fileSync]', err) })
@@ -142,13 +133,13 @@ const pass = async() => {
       const b64 = buf.toString('base64')
       if (!b64.length) {
       // eslint-disable-next-line no-await-in-loop
-        await sock.remoteQueueFile.file_hub_write(e.key, e.baseName, 0, '', true)
+        await sock.remoteQueueFile.file_hub_write(e.key, e.baseName, 0, '', true, 0)
       }
       for (let i = 0; i < b64.length; i += CHUNK_B64) {
         const slice = b64.slice(i, i + CHUNK_B64)
         const isLast = i + CHUNK_B64 >= b64.length
         // eslint-disable-next-line no-await-in-loop
-        await sock.remoteQueueFile.file_hub_write(e.key, e.baseName, i / 4 * 3, slice, isLast)
+        await sock.remoteQueueFile.file_hub_write(e.key, e.baseName, i / 4 * 3, slice, isLast, buf.length)
       }
       hubMap.set(e.key, { key: e.key, fileName: e.baseName, size: buf.length })
       log.info(`[fileSync] pushed ${e.baseName}`)

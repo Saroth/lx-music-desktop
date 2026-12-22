@@ -27,7 +27,7 @@ declare namespace LX {
     // 二期：同步文件传输（hub 模式，客户端驱动）
     type ServerSyncFileActions = WarpPromiseRecord<{
       file_hub_manifest: () => FileManifestEntry[]
-      file_hub_write: (key: string, fileName: string, offset: number, data: string, isLast: boolean) => { fileName: string }
+      file_hub_write: (key: string, fileName: string, offset: number, data: string, isLast: boolean, totalSize?: number) => { fileName: string }
       file_hub_read: (key: string, offset: number, length: number) => { data: string, eof: boolean }
     }>
     type ServerSyncHandlerFileActions<Socket> = WarpSyncHandlerActions<Socket, ServerSyncFileActions>

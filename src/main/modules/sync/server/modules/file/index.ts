@@ -5,6 +5,7 @@ import log from '@main/modules/sync/log'
 import { LIST_IDS } from '@common/constants'
 import { getConnectedClients } from '@main/modules/sync/server/server/server'
 import { registerSyncFile } from '@main/modules/syncLocalMusic'
+import { pushKeys, pushProgress, broadcastFileState } from '@main/modules/sync/fileState'
 
 /**
  * 二期：同步文件传输（hub 模式）。
@@ -13,7 +14,7 @@ import { registerSyncFile } from '@main/modules/syncLocalMusic'
  */
 
 interface HubEntry { fileName: string, size: number, absPath: string }
-interface WriteSession { owner: unknown, fileName: string, discard: boolean, buffers: Buffer[] }
+interface WriteSession { owner: unknown, fileName: string, discard: boolean, buffers: Buffer[], received: number }
 
 const getSyncDir = () => global.lx.appSetting['syncLocal.path']
 
@@ -75,7 +76,7 @@ const handler = {
     return [...hub.entries()].map(([key, e]) => ({ key, fileName: e.fileName, size: e.size }))
   },
 
-  async file_hub_write(socket: LX.Sync.Server.Socket, key: string, fileName: string, offset: number, data: string, isLast: boolean) {
+  async file_hub_write(socket: LX.Sync.Server.Socket, key: string, fileName: string, offset: number, data: string, isLast: boolean, totalSize: number = 0) {
     let session = writeSessions.get(key)
     if (!session) {
       const dest = path.join(getSyncDir(), fileName)
@@ -84,11 +85,27 @@ const handler = {
         fileName,
         discard: fs.existsSync(dest),
         buffers: [],
+        received: 0,
       }
       writeSessions.set(key, session)
+      // 推送方断线时清理未完成会话，避免进度卡死
+      socket.onClose(() => {
+        if (writeSessions.get(key) !== session) return
+        writeSessions.delete(key)
+        pushKeys.delete(key)
+        pushProgress.delete(key)
+        broadcastFileState()
+      })
     }
     // 不同客户端并发推同一 key 时，先到者胜，后者丢弃
-    if (session.owner === socket && !session.discard) session.buffers.push(Buffer.from(data, 'base64'))
+    if (session.owner === socket && !session.discard) {
+      const buf = Buffer.from(data, 'base64')
+      session.buffers.push(buf)
+      session.received += buf.length
+      pushKeys.add(key)
+      if (totalSize > 0) pushProgress.set(key, Math.min(99, Math.floor(session.received / totalSize * 100)))
+      broadcastFileState()
+    }
     if (isLast) {
       writeSessions.delete(key)
       if (session.owner === socket && !session.discard) {
@@ -99,7 +116,12 @@ const handler = {
         // eslint-disable-next-line require-atomic-updates -- 单线程 JS，失效重算无害
         hubCache = null
         log.info(`[fileSync] hub received ${session.fileName} (${buf.length} bytes)`)
+        pushProgress.set(key, 100)
+        broadcastFileState()
       }
+      pushKeys.delete(key)
+      pushProgress.delete(key)
+      broadcastFileState()
     }
     return { fileName: session.fileName }
   },

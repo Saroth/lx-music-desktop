@@ -3,6 +3,7 @@ import musicSdk from '@renderer/utils/musicSdk'
 import { useI18n } from '@renderer/plugins/i18n'
 import { hasDislike } from '@renderer/core/dislikeList'
 import { openDirInExplorer } from '@renderer/utils/ipc'
+import { getLocalFilePath } from '@renderer/utils/music'
 
 export default ({
   assertApiSupport,
@@ -170,9 +171,12 @@ export default ({
         break
       case 'sourceDetail': {
         const info = menuMusicInfo.value
+        // 跨端条目路径在本机可能无效（content://、手机路径）：先解析本机真实文件，
         // showItemInFolder 传文件路径会打开所在目录并选中该文件
         if (info?.source == 'local' && info.meta?.filePath) {
-          openDirInExplorer(String(info.meta.filePath))
+          getLocalFilePath(info).then(p => {
+            if (p) openDirInExplorer(p)
+          })
         } else handleOpenMusicDetail(index)
         break
       }
