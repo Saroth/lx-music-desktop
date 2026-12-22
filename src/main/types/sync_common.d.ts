@@ -57,6 +57,13 @@ declare namespace LX {
       dislike_sync_finished: () => void
     }>
     type ClientSyncHandlerDislikeActions<Socket> = WarpSyncHandlerActions<Socket, ClientSyncDislikeActions>
+
+    // 二期：服务端可主动从客户端拉取文件（互补同步）
+    type ClientSyncFileActions = WarpPromiseRecord<{
+      file_sync_manifest: () => FileManifestEntry[]
+      file_sync_read: (key: string, offset: number, length: number) => { data: string, eof: boolean }
+    }>
+    type ClientSyncHandlerFileActions<Socket> = WarpSyncHandlerActions<Socket, ClientSyncFileActions>
   }
 }
 

@@ -2,6 +2,8 @@ import { checkPath, joinPath, extname, basename, readFile, getFileStats } from '
 import { formatPlayTime } from '@common/utils/common'
 import { decodeKrc } from '@common/utils/lyricUtils/kg'
 import { type IAudioMetadata } from 'music-metadata/node'
+import { rendererInvoke } from '@common/rendererIpc'
+import { WIN_MAIN_RENDERER_EVENT_NAME } from '@common/ipcNames'
 
 export const checkDownloadFileAvailable = async(musicInfo: LX.Download.ListItem, savePath: string): Promise<boolean> => {
   return musicInfo.isComplate && !/\.ape$/.test(musicInfo.metadata.fileName) &&
@@ -34,10 +36,13 @@ export const getDownloadFilePath = async(musicInfo: LX.Download.ListItem, savePa
   return ''
 }
 
+export const fileKeyOf = (musicInfo: LX.Music.MusicInfo) => `${musicInfo.name}|${musicInfo.singer}|${musicInfo.interval}`
+
 /**
  * 解析本地歌曲文件路径：
  * 1. 优先「同步目录 + 文件名」（跨端同步/手动拷入的文件，歌单里存的可能是别的设备的路径）
  * 2. 兜底原始路径（本机导入的文件）
+ * 3. 都没有且对端已连接时，尝试从客户端拉取（服务端互补同步）
  */
 export const getLocalFilePath = async(musicInfo: LX.Music.MusicInfoLocal): Promise<string> => {
   const baseName = basename(musicInfo.meta.filePath)
@@ -49,6 +54,16 @@ export const getLocalFilePath = async(musicInfo: LX.Music.MusicInfoLocal): Promi
       const path = joinPath(syncPath, baseName)
       if (await checkPath(path)) return path
     }
+    if (await checkPath(musicInfo.meta.filePath)) return musicInfo.meta.filePath
+    // 双端互补：本机缺失 → 请求已连接的客户端上传
+    if (syncPath) {
+      const pulled = await rendererInvoke<{ key: string, fileName: string }, boolean>(WIN_MAIN_RENDERER_EVENT_NAME.sync_local_pull_file, { key: fileKeyOf(musicInfo), fileName: baseName }).catch(() => false)
+      if (pulled) {
+        const path = joinPath(syncPath, baseName)
+        if (await checkPath(path)) return path
+      }
+    }
+    return ''
   }
   return (await checkPath(musicInfo.meta.filePath)) ? musicInfo.meta.filePath : ''
 }

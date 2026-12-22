@@ -201,6 +201,7 @@ const handleStartServer = async(port = 9527, ip = '0.0.0.0') => await new Promis
     socket.remote = msg2call.remote
     socket.remoteQueueList = msg2call.createQueueRemote('list')
     socket.remoteQueueDislike = msg2call.createQueueRemote('dislike')
+    socket.remoteQueueFile = msg2call.createQueueRemote('file')
     socket.addEventListener('message', ({ data }) => {
       if (typeof data != 'string') return
       void decryptMsg(socket.keyInfo, data).then((data) => {
@@ -392,6 +393,10 @@ export const startServer = async(port: number) => {
 }
 
 export const getStatus = (): LX.Sync.ServerStatus => status
+
+export const getConnectedClients = (): LX.Sync.Server.Socket[] => {
+  return wss ? [...wss.clients] : []
+}
 
 export const generateCode = async() => {
   status.code = handleGenerateCode()

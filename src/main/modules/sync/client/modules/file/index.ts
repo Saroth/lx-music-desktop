@@ -65,6 +65,47 @@ const getEntries = async(): Promise<LocalEntry[]> => {
   return out
 }
 
+// 服务端拉取用：短时间内复用歌单扫描结果
+let entryCache: { at: number, list: LocalEntry[] } | null = null
+const getEntriesCached = async() => {
+  if (entryCache && Date.now() - entryCache.at < 3000) return entryCache.list
+  const list = await getEntries()
+  // eslint-disable-next-line require-atomic-updates -- 单线程 JS，最坏重复扫描一次
+  entryCache = { at: Date.now(), list }
+  return list
+}
+
+// 服务端可调用：暴露本机可用文件（二期互补同步）
+const handler = {
+  async file_sync_manifest(socket: LX.Sync.Client.Socket): Promise<LX.Sync.FileManifestEntry[]> {
+    const entries = await getEntriesCached()
+    const out: LX.Sync.FileManifestEntry[] = []
+    for (const e of entries) {
+      if (!e.readPath) continue
+      // eslint-disable-next-line no-await-in-loop
+      const stat = await fsp.stat(e.readPath)
+      out.push({ key: e.key, fileName: e.baseName, size: stat.size })
+    }
+    return out
+  },
+
+  async file_sync_read(socket: LX.Sync.Client.Socket, key: string, offset: number, length: number) {
+    const entries = await getEntriesCached()
+    const entry = entries.find(e => e.key == key && e.readPath != null)
+    if (!entry) throw new Error('file not found: ' + key)
+    const fh = await fsp.open(entry.readPath!, 'r')
+    try {
+      const buf = Buffer.alloc(length)
+      const { bytesRead } = await fh.read(buf, 0, length, offset)
+      return { data: buf.subarray(0, bytesRead).toString('base64'), eof: offset + bytesRead >= (await fh.stat()).size }
+    } finally {
+      await fh.close()
+    }
+  },
+}
+
+export { handler }
+
 const pass = async() => {
   const sock = socket
   if (!sock || unsupported) return

@@ -3,6 +3,7 @@ import fsp from 'fs/promises'
 import path from 'path'
 import log from '@main/modules/sync/log'
 import { LIST_IDS } from '@common/constants'
+import { getConnectedClients } from '@main/modules/sync/server/server/server'
 import { registerSyncFile } from '@main/modules/syncLocalMusic'
 
 /**
@@ -116,6 +117,47 @@ const handler = {
       await fh.close()
     }
   },
+}
+
+/**
+ * 服务端缺文件时从已连接的客户端拉取（互补同步，播放/解析失败时触发）
+ */
+export const pullFromClients = async(key: string, fileName: string): Promise<boolean> => {
+  const syncDir = getSyncDir()
+  const dest = path.join(syncDir, fileName)
+  if (fs.existsSync(dest)) {
+    pushedFiles.set(key, fileName)
+    hubCache = null
+    return true
+  }
+  for (const client of getConnectedClients()) {
+    try {
+      const manifest = await client.remoteQueueFile.file_sync_manifest()
+      const entry = manifest.find((e: LX.Sync.FileManifestEntry) => e.key == key)
+      if (!entry) continue
+      const chunks: Buffer[] = []
+      let offset = 0
+      for (;;) {
+        // eslint-disable-next-line no-await-in-loop
+        const { data, eof } = await client.remoteQueueFile.file_sync_read(key, offset, 240 * 1024)
+        const buf = Buffer.from(data, 'base64')
+        chunks.push(buf)
+        offset += buf.length
+        if (eof || !buf.length) break
+      }
+      await fsp.mkdir(syncDir, { recursive: true })
+      await fsp.writeFile(dest, Buffer.concat(chunks))
+      pushedFiles.set(key, fileName)
+      // eslint-disable-next-line require-atomic-updates -- 单线程 JS
+      hubCache = null
+      log.info(`[fileSync] pulled ${fileName} from client (${offset} bytes)`)
+      return true
+    } catch {
+      // 老客户端不支持或该端没有此文件，尝试下一个
+      continue
+    }
+  }
+  return false
 }
 
 export const sync = { handler }

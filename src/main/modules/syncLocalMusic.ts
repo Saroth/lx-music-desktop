@@ -28,6 +28,39 @@ const flush = () => {
   store.set(MANIFEST_KEY, manifest)
 }
 
+/** 清理未收藏：按文件名从 manifest 摘除登记 */
+export const removeSyncFileByName = (fileName: string) => {
+  const keys = Object.keys(manifest)
+  const next: Record<string, string> = {}
+  for (const key of keys) {
+    if (manifest[key] != fileName) next[key] = manifest[key]
+  }
+  if (Object.keys(next).length != keys.length) {
+    manifest = next
+    flush()
+  }
+}
+
+/** 同步目录中未被任何歌单引用的音频文件（清理弹窗数据源） */
+export const getOrphanFiles = async(): Promise<string[]> => {
+  const syncPath = global.lx.appSetting['syncLocal.path']
+  if (!syncPath || !fs.existsSync(syncPath)) return []
+  const files = await fs.promises.readdir(syncPath)
+  const db = global.lx.worker.dbService
+  const used = new Set<string>()
+  const ids = [LIST_IDS.DEFAULT, LIST_IDS.LOVE, ...(await db.getAllUserList()).map(l => l.id)]
+  for (const listId of ids) {
+    if (listId == LIST_IDS.TEMP) continue
+    // eslint-disable-next-line no-await-in-loop
+    const musicInfos = await db.getListMusics(listId)
+    for (const m of musicInfos) {
+      if (m.source != 'local') continue
+      used.add(path.basename(m.meta.filePath))
+    }
+  }
+  return files.filter(f => !used.has(f) && /\.(mp3|flac|ogg|oga|wav|m4a)$/i.test(f))
+}
+
 /** 供二期文件同步登记托管文件（下载/接收后），目录迁移时一并迁移 */
 export const registerSyncFile = (musicInfo: LX.Music.MusicInfo, fileName: string) => {
   if (manifest[musicInfo.id] == fileName) return
@@ -49,11 +82,6 @@ const buildFileName = (musicInfo: LX.Music.MusicInfo, meta: LX.Music.MusicInfoMe
   return `${base || musicInfo.id || 'unknown'}.${ext}`
 }
 
-const isNameTaken = (syncPath: string, fileName: string) => {
-  if (Object.values(manifest).includes(fileName)) return true
-  return fs.existsSync(path.join(syncPath, fileName))
-}
-
 const copyOne = async(musicInfo: LX.Music.MusicInfo) => {
   const meta = getLocalMeta(musicInfo)
   if (!meta) return
@@ -64,6 +92,21 @@ const copyOne = async(musicInfo: LX.Music.MusicInfo) => {
 
   const savedName = manifest[id]
   if (savedName) {
+    const baseName = path.basename(sourcePath)
+    // 老模板命名（歌名-歌手截断等）迁移为源文件 basename：播放按「同步目录+basename」匹配
+    if (baseName && savedName != baseName) {
+      const savedPath = path.join(syncPath, savedName)
+      const targetPath = path.join(syncPath, baseName)
+      if (fs.existsSync(savedPath)) {
+        if (!fs.existsSync(targetPath)) {
+          await fs.promises.mkdir(syncPath, { recursive: true })
+          await fs.promises.rename(savedPath, targetPath)
+        }
+        manifest[id] = baseName
+        flush()
+        return
+      }
+    }
     const dest = path.join(syncPath, savedName)
     if (fs.existsSync(dest) || !fs.existsSync(sourcePath)) return
     await fs.promises.mkdir(syncPath, { recursive: true })
@@ -80,14 +123,8 @@ const copyOne = async(musicInfo: LX.Music.MusicInfo) => {
   }
   if (!fs.existsSync(sourcePath)) return
 
-  let fileName = buildFileName(musicInfo, meta)
-  if (isNameTaken(syncPath, fileName)) {
-    const ext = path.extname(fileName)
-    const base = fileName.slice(0, -ext.length)
-    let i = 1
-    while (isNameTaken(syncPath, `${base} (${i})${ext}`)) i++
-    fileName = `${base} (${i})${ext}`
-  }
+  // 文件名即身份：同名视为同一首，直接覆盖
+  const fileName = buildFileName(musicInfo, meta)
   await fs.promises.mkdir(syncPath, { recursive: true })
   await fs.promises.copyFile(sourcePath, path.join(syncPath, fileName))
   manifest[id] = fileName

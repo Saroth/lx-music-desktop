@@ -1,7 +1,9 @@
 import { reactive } from '@common/utils/vueTools'
 import { rendererOn } from '@common/rendererIpc'
 import { WIN_MAIN_RENDERER_EVENT_NAME } from '@common/ipcNames'
-import { checkLocalFileAvailable } from '@renderer/utils/music'
+import { checkLocalFileAvailable, fileKeyOf } from '@renderer/utils/music'
+
+export { fileKeyOf }
 
 /**
  * 本地歌曲同步状态（渲染进程侧）：
@@ -15,8 +17,6 @@ const state = reactive({
 })
 
 let tracked: LX.Music.MusicInfo[] = []
-
-export const fileKeyOf = (musicInfo: LX.Music.MusicInfo) => `${musicInfo.name}|${musicInfo.singer}|${musicInfo.interval}`
 
 export const isLocalFileSyncing = (musicInfo: LX.Music.MusicInfo): boolean => {
   return musicInfo.source == 'local' && state.syncing.includes(fileKeyOf(musicInfo))

@@ -1,18 +1,13 @@
 import { encodePath } from '@common/utils/common'
-import { updateListMusics } from '@renderer/store/list/action'
-import { saveLyric, saveMusicUrl } from '@renderer/utils/ipc'
+import { saveMusicUrl } from '@renderer/utils/ipc'
 import { getLocalFilePath } from '@renderer/utils/music'
 import { isLocalFileSyncing } from '@renderer/store/syncLocal'
 
 import {
   buildLyricInfo,
   getCachedLyricInfo,
-  getOnlineOtherSourceLyricByLocal,
-  getOnlineOtherSourceLyricInfo,
   getOnlineOtherSourceMusicUrl,
   getOnlineOtherSourceMusicUrlByLocal,
-  getOnlineOtherSourcePicByLocal,
-  getOnlineOtherSourcePicUrl,
   getOtherSource,
 } from './utils'
 
@@ -102,7 +97,7 @@ export const getMusicUrl = async({ musicInfo, isRefresh, allowToggleSource = tru
   })
 }
 
-export const getPicUrl = async({ musicInfo, listId, isRefresh, onToggleSource = () => {} }: {
+export const getPicUrl = async({ musicInfo, isRefresh }: {
   musicInfo: LX.Music.MusicInfoLocal
   listId?: string | null
   isRefresh: boolean
@@ -114,27 +109,11 @@ export const getPicUrl = async({ musicInfo, listId, isRefresh, onToggleSource = 
 
     if (musicInfo.meta.picUrl) return musicInfo.meta.picUrl
   }
-
-  try {
-    return await getOnlineOtherSourcePicByLocal(musicInfo).then(({ url }) => {
-      return url
-    })
-  } catch {}
-
-  onToggleSource()
-  return getOtherSourceByLocal(musicInfo, async(otherSource) => {
-    return getOnlineOtherSourcePicUrl({ musicInfos: [...otherSource], onToggleSource, isRefresh }).then(({ url, musicInfo: targetMusicInfo, isFromCache }) => {
-      if (listId) {
-        musicInfo.meta.picUrl = url
-        void updateListMusics([{ id: listId, musicInfo }])
-      }
-
-      return url
-    })
-  })
+  // 本地歌曲不联网抓取封面
+  return ''
 }
 
-export const getLyricInfo = async({ musicInfo, isRefresh, onToggleSource = () => {} }: {
+export const getLyricInfo = async({ musicInfo, isRefresh }: {
   musicInfo: LX.Music.MusicInfoLocal
   isRefresh: boolean
   onToggleSource?: (musicInfo?: LX.Music.MusicInfoOnline) => void
@@ -150,24 +129,6 @@ export const getLyricInfo = async({ musicInfo, isRefresh, onToggleSource = () =>
     if (fileLyricInfo) return buildLyricInfo(fileLyricInfo)
     if (lyricInfo?.lyric) return buildLyricInfo(lyricInfo)
   }
-
-  try {
-    // eslint-disable-next-line @typescript-eslint/promise-function-async
-    return await getOnlineOtherSourceLyricByLocal(musicInfo, isRefresh).then(({ lyricInfo, isFromCache }) => {
-      if (!isFromCache) void saveLyric(musicInfo, lyricInfo)
-      return buildLyricInfo(lyricInfo)
-    })
-  } catch {}
-
-  onToggleSource()
-  return getOtherSourceByLocal(musicInfo, async(otherSource) => {
-    return getOnlineOtherSourceLyricInfo({ musicInfos: [...otherSource], onToggleSource, isRefresh }).then(async({ lyricInfo, musicInfo: targetMusicInfo, isFromCache }) => {
-      void saveLyric(musicInfo, lyricInfo)
-
-      if (isFromCache) return buildLyricInfo(lyricInfo)
-      void saveLyric(targetMusicInfo, lyricInfo)
-
-      return buildLyricInfo(lyricInfo)
-    })
-  })
+  // 本地歌曲不联网抓取歌词
+  return buildLyricInfo({ lyric: '' })
 }

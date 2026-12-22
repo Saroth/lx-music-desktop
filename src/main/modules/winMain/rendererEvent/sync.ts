@@ -1,3 +1,5 @@
+import fs from 'fs'
+import path from 'path'
 import { mainHandle } from '@common/mainIpc'
 import { WIN_MAIN_RENDERER_EVENT_NAME } from '@common/ipcNames'
 import {
@@ -12,11 +14,29 @@ import {
   removeServerDevice,
 } from '@main/modules/sync'
 import { sendEvent } from '../main'
+import { pullFromClients } from '@main/modules/sync/server/modules/file'
+import { getOrphanFiles, removeSyncFileByName } from '@main/modules/syncLocalMusic'
 
 
 let selectModeListenr: ((mode: LX.Sync.ModeTypes[keyof LX.Sync.ModeTypes] | null) => void) | null = null
 
 export default () => {
+  // 播放/解析本地文件失败时，尝试从已连接的客户端拉取
+  mainHandle(WIN_MAIN_RENDERER_EVENT_NAME.sync_local_orphan_files, async() => {
+    return getOrphanFiles().catch(() => [] as string[])
+  })
+  mainHandle<{ fileName: string }, boolean>(WIN_MAIN_RENDERER_EVENT_NAME.sync_local_remove_file, async({ params }) => {
+    const syncPath = global.lx.appSetting['syncLocal.path']
+    const target = path.join(syncPath, params.fileName)
+    if (!fs.existsSync(target)) return false
+    await fs.promises.unlink(target)
+    removeSyncFileByName(params.fileName)
+    return true
+  })
+  mainHandle<{ key: string, fileName: string }, boolean>(WIN_MAIN_RENDERER_EVENT_NAME.sync_local_pull_file, async({ params }) => {
+    if (!global.lx.appSetting['syncLocal.enable']) return false
+    return pullFromClients(params.key, params.fileName).catch(() => false)
+  })
   mainHandle<LX.Sync.SyncServiceActions, any>(WIN_MAIN_RENDERER_EVENT_NAME.sync_action, async({ params: data }) => {
     switch (data.action) {
       case 'enable_server':

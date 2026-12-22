@@ -10,20 +10,28 @@ dd(:aria-label="$t('setting__sync_local_path_title')")
       | {{ $t('setting__sync_local_path_label') }}
       span.auto-hidden.hover(:aria-label="$t('setting__sync_local_path_open_label')" @click="openDirInExplorer(appSetting['syncLocal.path'])") {{ appSetting['syncLocal.path'] }}
     .p
+      span(:aria-label="$t('setting__sync_local_tip')") {{ $t('setting__sync_local_tip') }}
+    .p
       base-btn.btn(min @click="handleChangePath") {{ $t('setting__sync_local_path_change_btn') }}
       base-btn.btn(min style="margin-left:10px" @click="handleResetPath") {{ $t('setting__sync_local_path_reset_btn') }}
+      base-btn.btn(min style="margin-left:10px" @click="showClean = true") {{ $t('setting__sync_local_clean_title') }}
+setting-sync-local-clean-modal(:show="showClean" @close="showClean = false")
 </template>
 
 <script>
+import { ref } from '@common/utils/vueTools'
 import { showSelectDialog, openDirInExplorer } from '@renderer/utils/ipc'
 import { useI18n } from '@renderer/plugins/i18n'
 import { appSetting, updateSetting } from '@renderer/store/setting'
 import defaultSetting from '@common/defaultSetting'
+import SettingSyncLocalCleanModal from './SettingSyncLocalCleanModal.vue'
 
 export default {
   name: 'SettingSyncLocal',
+  components: { SettingSyncLocalCleanModal },
   setup() {
     const t = useI18n()
+    const showClean = ref(false)
 
     const handleChangePath = () => {
       void showSelectDialog({
@@ -46,6 +54,7 @@ export default {
       openDirInExplorer,
       handleChangePath,
       handleResetPath,
+      showClean,
     }
   },
 }
